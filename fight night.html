@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Ultimate 3D Shooter</title>
+<style>
+body{ margin:0; overflow:hidden; }
+canvas{ display:block; }
+.controls{
+  position:absolute;
+  bottom:20px;
+  width:100%;
+  display:flex;
+  justify-content:space-around;
+}
+.btn{
+  width:60px; height:60px;
+  background:#444;
+  color:white;
+  font-size:30px;
+  display:flex;
+  justify-content:center;
+  align-items:center;
+  border-radius:50%;
+  user-select:none;
+}
+#ui{
+  position:absolute;
+  top:10px;
+  left:10px;
+  font-size:20px;
+  color:white;
+}
+</style>
+</head>
+<body>
+<div id="ui">Health: <span id="health">100</span> | Score: <span id="score">0</span> | High: <span id="high">0</span></div>
+<div class="controls">
+  <div class="btn" id="left">◀</div>
+  <div class="btn" id="shoot">🔥</div>
+  <div class="btn" id="right">▶</div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+
+<script>
+let scene = new THREE.Scene();
+
+// Starfield
+for(let i=0;i<200;i++){
+  let g = new THREE.SphereGeometry(0.1,6,6);
+  let m = new THREE.MeshBasicMaterial({color:0xffffff});
+  let star = new THREE.Mesh(g,m);
+  star.position.set(Math.random()*50-25,Math.random()*50-25,Math.random()*-100);
+  scene.add(star);
+}
+
+// Camera
+let camera = new THREE.PerspectiveCamera(75, window.innerWidth/window.innerHeight,0.1,200);
+camera.position.z=10;
+
+let renderer = new THREE.WebGLRenderer({antialias:true});
+renderer.setSize(window.innerWidth,window.innerHeight);
+document.body.appendChild(renderer.domElement);
+
+// Lighting
+let light = new THREE.DirectionalLight(0xffffff,1);
+light.position.set(0,20,10);
+scene.add(light);
+
+// Player
+let playerGeo = new THREE.BoxGeometry(1,1,1);
+let playerMat = new THREE.MeshPhongMaterial({color:0x00ff00});
+let player = new THREE.Mesh(playerGeo,playerMat);
+scene.add(player);
+player.position.z=-5;
+let playerHealth = 100;
+
+// Bullets
+let bullets=[];
+
+// Enemies
+let enemies=[];
+let boss=null;
+
+// Explosions
+let explosions=[];
+
+// Score
+let score=0;
+let highScore=localStorage.getItem("ultimateShooterHighScore")||0;
+document.getElementById("high").textContent=highScore;
+
+// Movement
+let moveLeft=false;
+let moveRight=false;
+
+// Controls
+document.getElementById("left").ontouchstart=()=>moveLeft=true;
+document.getElementById("left").ontouchend=()=>moveLeft=false;
+document.getElementById("right").ontouchstart=()=>moveRight=true;
+document.getElementById("right").ontouchend=()=>moveRight=false;
+document.getElementById("shoot").ontouchstart=shoot;
+
+// Keyboard
+let keys={};
+document.addEventListener("keydown",e=>keys[e.key.toLowerCase()]=true);
+document.addEventListener("keyup",e=>keys[e.key.toLowerCase()]=false);
+
+// Sounds
+let shootSound = new Audio('https://freesound.org/data/previews/66/66717_931655-lq.mp3');
+let explodeSound = new Audio('https://freesound.org/data/previews/171/171671_2398405-lq.mp3');
+
+// Shoot function
+function shoot(){
+  let bGeo = new THREE.BoxGeometry(0.2,0.2,0.8);
+  let bMat = new THREE.MeshPhongMaterial({color:0xffff00});
+  let b = new THREE.Mesh(bGeo,bMat);
+  b.position.set(player.position.x,player.position.y,player.position.z);
+  bullets.push(b);
+  scene.add(b);
+  shootSound.currentTime=0; shootSound.play();
+}
+
+// Enemies
+function spawnEnemy(){
+  let types=[0xff0000,0xff8800];
+  let color=types[Math.floor(Math.random()*types.length)];
+  let eGeo = new THREE.BoxGeometry(1,1,1);
+  let eMat = new THREE.MeshPhongMaterial({color:color});
+  let e = new THREE.Mesh(eGeo,eMat);
+  e.position.set(Math.random()*10-5,0,Math.random()*-20-5);
+  enemies.push(e);
+  scene.add(e);
+}
+setInterval(()=>{ if(score<20) spawnEnemy(); },1000);
+
+function spawnBoss(){
+  let bGeo = new THREE.BoxGeometry(3,2,1);
+  let bMat = new THREE.MeshPhongMaterial({color:0x9900ff});
+  boss=new THREE.Mesh(bGeo,bMat);
+  boss.position.set(0,0,-15);
+  boss.health=30;
+  boss.dir=0.05;
+  scene.add(boss);
+}
+
+// Explosions
+function explode(x,y,z){
+  let geo = new THREE.SphereGeometry(0.3,8,8);
+  let mat = new THREE.MeshBasicMaterial({color:0xffaa00});
+  let ex = new THREE.Mesh(geo,mat);
+  ex.position.set(x,y,z);
+  ex.growth=0;
+  explosions.push(ex);
+  scene.add(ex);
+  explodeSound.currentTime=0; explodeSound.play();
+}
+
+// Game loop
+function animate(){
+  requestAnimationFrame(animate);
+
+  // Player movement
+  if(keys["a"]||moveLeft) player.position.x-=0.2;
+  if(keys["d"]||moveRight) player.position.x+=0.2;
+
+  // Bullets
+  bullets.forEach((b,i)=>{
+    b.position.z-=0.5;
+    if(b.position.z<-50){ scene.remove(b); bullets.splice(i,1); }
+    enemies.forEach((e,ei)=>{
+      if(b.position.distanceTo(e.position)<1){
+        explode(e.position.x,e.position.y,e.position.z);
+        scene.remove(e); enemies.splice(ei,1);
+        scene.remove(b); bullets.splice(i,1);
+        score++;
+        document.getElementById("score").textContent=score;
+        if(score>=20&&!boss) spawnBoss();
+      }
+    });
+    if(boss && b.position.distanceTo(boss.position)<2){
+      boss.health--;
+      explode(boss.position.x,boss.position.y,boss.position.z);
+      scene.remove(b); bullets.splice(i,1);
+      if(boss.health<=0){ score+=50; scene.remove(boss); boss=null; document.getElementById("score").textContent=score; }
+    }
+  });
+
+  // Enemies move
+  enemies.forEach((e)=>{
+    let dir=new THREE.Vector3(); dir.subVectors(player.position,e.position).normalize().multiplyScalar(0.02);
+    e.position.add(dir);
+    if(player.position.distanceTo(e.position)<1){
+      playerHealth-=10; document.getElementById("health").textContent=playerHealth;
+      explode(player.position.x,player.position.y,player.position.z);
+      if(playerHealth<=0){ alert("Game Over! Score: "+score); location.reload(); }
+    }
+  });
+
+  // Boss move
+  if(boss){
+    boss.position.x+=boss.dir;
+    if(boss.position.x>8||boss.position.x<-8) boss.dir*=-1;
+    if(player.position.distanceTo(boss.position)<2){
+      playerHealth=0; document.getElementById("health").textContent=0;
+      alert("Game Over! Score: "+score); location.reload();
+    }
+  }
+
+  // Explosions grow
+  explosions.forEach((ex,i)=>{
+    ex.scale.x+=0.05; ex.scale.y+=0.05; ex.scale.z+=0.05;
+    ex.growth+=0.05;
+    if(ex.growth>=1){ scene.remove(ex); explosions.splice(i,1); }
+  });
+
+  // Starfield movement
+  scene.children.forEach(obj=>{
+    if(obj.geometry && obj.geometry.type==="SphereGeometry" && obj.material.color.getHex()===0xffffff){
+      obj.position.z+=0.02;
+      if(obj.position.z>5) obj.position.z=-100;
+    }
+  });
+
+  // Camera follow
+  camera.position.set(player.position.x,5,player.position.z+10);
+  camera.lookAt(player.position);
+
+  renderer.render(scene,camera);
+
+  // High score
+  if(score>highScore){ highScore=score; localStorage.setItem("ultimateShooterHighScore",highScore); document.getElementById("high").textContent=highScore; }
+}
+animate();
+
+// Resize
+window.addEventListener('resize',()=>{
+  camera.aspect=window.innerWidth/window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth,window.innerHeight);
+});
+</script>
+</body>
+</html>
